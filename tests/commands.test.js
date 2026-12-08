@@ -15,6 +15,12 @@ import { isInputDebugEnabled } from "../js/debug.js";
 import { CALCULATOR_ERROR_MESSAGES } from "../js/calculator.js";
 import { calcCommand } from "../js/commands/calc.js";
 import { matrixCommand } from "../js/commands/matrix.js";
+import {
+  getMatrixDropSpeedScale,
+  getMatrixTrailCharacters,
+  getMatrixViewportSize,
+  resizeMatrixDrops,
+} from "../js/effects/matrix.js";
 import { profileLinkCommands } from "../js/commands/profile-links.js";
 import { getPromptUsername, PROMPT_GUEST_NAMES } from "../js/prompt.js";
 import { FALLBACK_LANGUAGE, SUPPORTED_LANGUAGES, resolveLanguage } from "../js/locales.js";
@@ -112,6 +118,69 @@ export function runCommandTests(test) {
 
     const invalid = matrixCommand.execute(context, ["--bad"]);
     assert(invalid.code === 1 && invalid.output.includes("opción inválida"), "Expected matrix argument error");
+  });
+
+  test("matrix: resize uses the canvas viewport and caps device pixel ratio", () => {
+    const canvas = {
+      getBoundingClientRect() {
+        return { width: 1280.4, height: 720.6 };
+      },
+    };
+    const size = getMatrixViewportSize(canvas, null, 3);
+
+    assert(size.cssWidth === 1280.4, "Expected canvas CSS width");
+    assert(size.cssHeight === 720.6, "Expected canvas CSS height");
+    assert(size.dpr === 2, "Expected DPR to be capped");
+    assert(size.pixelWidth === 2560, "Expected scaled backing width");
+    assert(size.pixelHeight === 1441, "Expected scaled backing height");
+  });
+
+  test("matrix: resize preserves existing drops and only initializes added columns", () => {
+    const firstDrop = { columnIndex: 0, headRow: 12, speed: 1 };
+    const secondDrop = { columnIndex: 1, headRow: 24, speed: 0.8 };
+    const expanded = resizeMatrixDrops([firstDrop, secondDrop], 3, 40, () => 0.5);
+
+    assert(expanded[0] === firstDrop, "Expected first column animation to continue");
+    assert(expanded[1] === secondDrop, "Expected second column animation to continue");
+    assert(expanded[2].columnIndex === 2, "Expected added column to have the next index");
+    assert(expanded[0].headRow === 12, "Expected existing drop position to remain unchanged");
+
+    const shrunk = resizeMatrixDrops(expanded, 1, 40);
+    assert(shrunk.length === 1 && shrunk[0] === firstDrop, "Expected shrinking to keep remaining column state");
+  });
+
+  test("matrix: drop cycle speed remains proportional when viewport height changes", () => {
+    const referenceRows = 40;
+    const trailLength = 10;
+    const originalScale = getMatrixDropSpeedScale(referenceRows, referenceRows, trailLength);
+    const reducedScale = getMatrixDropSpeedScale(20, referenceRows, trailLength);
+    const originalDistance = referenceRows + trailLength;
+    const reducedDistance = 20 + trailLength;
+
+    assert(originalScale === 1, "Expected reference viewport to keep its normal speed");
+    assert(
+      Math.abs(reducedDistance / reducedScale - originalDistance) < 0.0001,
+      "Expected reducing viewport height to preserve cycle duration"
+    );
+  });
+
+  test("matrix: resize redraw keeps trail glyphs until the next animation frame", () => {
+    let randomCalls = 0;
+    const drop = { trailLength: 3 };
+    const random = () => {
+      randomCalls += 1;
+      return randomCalls % 2 === 0 ? 0.99 : 0;
+    };
+
+    const initialCharacters = getMatrixTrailCharacters(drop, "AB", true, random);
+    const resizedCharacters = getMatrixTrailCharacters(drop, "AB", false, random);
+
+    assert(resizedCharacters === initialCharacters, "Expected resize redraw to reuse trail characters");
+    assert(randomCalls === 3, "Expected resize redraw not to generate new random characters");
+
+    const nextFrameCharacters = getMatrixTrailCharacters(drop, "AB", true, random);
+    assert(nextFrameCharacters !== initialCharacters, "Expected animation frame to refresh trail characters");
+    assert(randomCalls === 6, "Expected characters to refresh on an animation frame");
   });
 
   test("debug input: enabled only on localhost", () => {

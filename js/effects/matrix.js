@@ -3,6 +3,55 @@
    Full-screen Matrix transition effect
    ============================= */
 
+function getMatrixViewportSize(canvas, terminal, devicePixelRatio = 1) {
+  const rect = canvas?.getBoundingClientRect?.() || terminal?.getBoundingClientRect?.();
+  const cssWidth = Math.max(1, rect?.width || 1);
+  const cssHeight = Math.max(1, rect?.height || 1);
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+
+  return {
+    cssWidth,
+    cssHeight,
+    pixelWidth: Math.max(1, Math.floor(cssWidth * dpr)),
+    pixelHeight: Math.max(1, Math.floor(cssHeight * dpr)),
+    dpr,
+  };
+}
+
+function resizeMatrixDrops(drops, columns, rows, random = Math.random) {
+  const resizedDrops = drops.slice(0, columns);
+
+  for (let columnIndex = resizedDrops.length; columnIndex < columns; columnIndex += 1) {
+    const activeColumn = random() < 0.82;
+    resizedDrops.push({
+      columnIndex,
+      headRow: activeColumn ? -Math.floor(random() * rows * 1.2) : -rows,
+      speed: 0.65 + random() * 0.45,
+      trailLength: 7 + Math.floor(random() * 12),
+      active: activeColumn,
+      swept: false,
+      resetDelay: 0,
+    });
+  }
+
+  return resizedDrops;
+}
+
+function getMatrixDropSpeedScale(rows, referenceRows, trailLength) {
+  return (rows + trailLength) / (referenceRows + trailLength);
+}
+
+function getMatrixTrailCharacters(drop, characters, advance, random = Math.random) {
+  if (!drop.characters || drop.characters.length !== drop.trailLength || advance) {
+    drop.characters = Array.from(
+      { length: drop.trailLength },
+      () => characters[Math.floor(random() * characters.length)]
+    );
+  }
+
+  return drop.characters;
+}
+
 function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   const MATRIX_CHARACTERS =
     "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾚﾛﾜﾝ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
@@ -13,8 +62,21 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   let drops = [];
   let textSnapshot = [];
   let transitionComplete = false;
+  let resizeFrame = 0;
+  let originalTerminalFontSize = "";
+  let hasDrawnFrame = false;
+  let referenceRows = 0;
+  let previousRows = 0;
 
-  function snapshotText() {
+  function snapshotText(preserveProgress = false) {
+    const remainingCharacters = preserveProgress ? new Map() : null;
+    if (remainingCharacters) {
+      for (const { node, index } of textSnapshot) {
+        const indexes = remainingCharacters.get(node) || new Set();
+        indexes.add(index);
+        remainingCharacters.set(node, indexes);
+      }
+    }
     textSnapshot = [];
     if (!terminal) return;
 
@@ -48,6 +110,8 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
                 height: rect.height,
                 color: style.color,
                 font: style.font,
+                node: textNode,
+                index,
               });
             }
           }
@@ -55,6 +119,12 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
 
         textNode = walker.nextNode();
       }
+    }
+
+    if (remainingCharacters) {
+      textSnapshot = textSnapshot.filter(({ node, index }) =>
+        remainingCharacters.get(node)?.has(index)
+      );
     }
   }
 
@@ -65,53 +135,72 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   function resize() {
     if (!active || !canvas || !terminal) return;
 
-    const rect = terminal.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-    canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+    const size = getMatrixViewportSize(
+      canvas,
+      terminal,
+      window.devicePixelRatio || 1
+    );
+    const viewportWidth = size.cssWidth;
+    const viewportHeight = size.cssHeight;
+    if (hasDrawnFrame) cancelAnimationFrame(frame);
+    canvas.width = size.pixelWidth;
+    canvas.height = size.pixelHeight;
 
     const context = canvas.getContext("2d");
     if (!context) return;
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+
+    if (!transitionComplete) snapshotText(true);
 
     const style = getComputedStyle(output || terminal);
     const fontSize = Number.parseFloat(style.fontSize) || 16;
     const cellWidth = fontSize * 0.62;
     const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.45;
-    const columns = Math.ceil(rect.width / cellWidth);
-    const rows = Math.ceil(rect.height / lineHeight);
+    const columns = Math.ceil(viewportWidth / cellWidth);
+    const rows = Math.ceil(viewportHeight / lineHeight);
 
-    drops = Array.from({ length: columns }, (_, columnIndex) => {
-      const activeColumn = Math.random() < 0.82;
-      return {
-        columnIndex,
-        headRow: activeColumn ? -Math.floor(Math.random() * rows * 1.2) : -rows,
-        speed: 0.65 + Math.random() * 0.45,
-        trailLength: 7 + Math.floor(Math.random() * 12),
-        active: activeColumn,
-        swept: false,
-        resetDelay: 0,
-      };
+    if (previousRows > 0 && rows !== previousRows) {
+      for (const drop of drops) {
+        drop.headRow *=
+          (rows + drop.trailLength) / (previousRows + drop.trailLength);
+      }
+    }
+    if (referenceRows === 0) referenceRows = rows;
+    previousRows = rows;
+    drops = resizeMatrixDrops(drops, columns, rows);
+    if (hasDrawnFrame) {
+      frame = 0;
+      draw(performance.now(), true, false);
+    }
+  }
+
+  function scheduleResize() {
+    if (!active) return;
+    if (resizeFrame) cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      resize();
     });
   }
 
-  function draw(timestamp) {
+  function draw(timestamp, force = false, advance = true) {
     if (!active || !canvas) return;
 
     const context = canvas.getContext("2d");
     if (!context) return;
 
-    if (timestamp - lastFrame < 105) {
+    if (!force && timestamp - lastFrame < 105) {
       frame = requestAnimationFrame(draw);
       return;
     }
-    lastFrame = timestamp;
+    if (advance) lastFrame = timestamp;
 
-    const rect = terminal.getBoundingClientRect();
+    const rect = canvas.getBoundingClientRect?.() || terminal.getBoundingClientRect();
     const style = getComputedStyle(output || terminal);
     const fontSize = Number.parseFloat(style.fontSize) || 16;
     const lineHeight = Number.parseFloat(style.lineHeight) || fontSize * 1.45;
     const cellWidth = fontSize * 0.62;
+    const rows = rowsForMatrix(rect.height, lineHeight);
 
     context.clearRect(0, 0, rect.width, rect.height);
     context.font = style.font;
@@ -122,15 +211,22 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
       const x = (drop.columnIndex + 0.5) * cellWidth;
 
       if (drop.active) {
-        drop.headRow += drop.speed;
+        if (advance) {
+          drop.headRow +=
+            drop.speed * getMatrixDropSpeedScale(rows, referenceRows, drop.trailLength);
+        }
+        const trailCharacters = getMatrixTrailCharacters(
+          drop,
+          MATRIX_CHARACTERS,
+          advance
+        );
 
         for (let trail = 0; trail < drop.trailLength; trail += 1) {
           const row = Math.floor(drop.headRow - trail);
           const y = (row + 0.5) * lineHeight;
           if (row < -drop.trailLength || y > rect.height + lineHeight) continue;
 
-          const character =
-            MATRIX_CHARACTERS[Math.floor(Math.random() * MATRIX_CHARACTERS.length)];
+          const character = trailCharacters[trail];
           const intensity = 1 - trail / drop.trailLength;
 
           context.fillStyle =
@@ -139,7 +235,7 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
               : `rgba(${Math.floor((110 + intensity * 145) * 0.18)}, ${110 + Math.floor(intensity * 145)}, ${Math.floor((110 + intensity * 145) * 0.38)}, ${0.25 + intensity * 0.75})`;
           context.fillText(character, x, y);
 
-          if (trail === 0) {
+          if (advance && trail === 0) {
             textSnapshot = textSnapshot.filter((textCharacter) => {
               const column = Math.round(textCharacter.x / cellWidth);
               const textRow = Math.round(textCharacter.y / lineHeight);
@@ -148,12 +244,15 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
           }
         }
 
-        if (drop.headRow * lineHeight > rect.height + drop.trailLength * lineHeight) {
+        if (
+          advance &&
+          drop.headRow * lineHeight > rect.height + drop.trailLength * lineHeight
+        ) {
           drop.swept = true;
           drop.active = false;
           drop.resetDelay = 18 + Math.floor(Math.random() * 35);
         }
-      } else {
+      } else if (advance) {
         drop.resetDelay -= 1;
         if (drop.resetDelay <= 0) {
           drop.active = true;
@@ -166,7 +265,7 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
     context.textAlign = "left";
     context.textBaseline = "alphabetic";
 
-    if (!transitionComplete && textSnapshot.length === 0) {
+    if (advance && !transitionComplete && textSnapshot.length === 0) {
       transitionComplete = true;
       textSnapshot = [];
     }
@@ -183,7 +282,7 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
       }
     }
 
-    if (transitionComplete) {
+    if (advance && transitionComplete) {
       for (const drop of drops) {
         drop.active = true;
         if (drop.headRow * lineHeight > rect.height + drop.trailLength * lineHeight) {
@@ -194,6 +293,7 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
       }
     }
 
+    hasDrawnFrame = true;
     frame = requestAnimationFrame(draw);
   }
 
@@ -203,6 +303,11 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
     active = true;
     transitionComplete = false;
     lastFrame = 0;
+    hasDrawnFrame = false;
+    referenceRows = 0;
+    previousRows = 0;
+    originalTerminalFontSize = terminal.style.fontSize;
+    terminal.style.fontSize = getComputedStyle(terminal).fontSize;
     terminal.classList.add("matrix-active");
     snapshotText();
     resize();
@@ -215,6 +320,9 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
     active = false;
     cancelAnimationFrame(frame);
     terminal.classList.remove("matrix-active");
+    terminal.style.fontSize = originalTerminalFontSize;
+    originalTerminalFontSize = "";
+    hasDrawnFrame = false;
     textSnapshot = [];
     transitionComplete = false;
 
@@ -226,9 +334,8 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   canvas.addEventListener("click", stop);
   canvas.addEventListener("touchstart", stop, { passive: true });
 
-  window.addEventListener("resize", () => {
-    if (active) resize();
-  });
+  window.addEventListener("resize", scheduleResize);
+  window.visualViewport?.addEventListener("resize", scheduleResize);
 
   document.addEventListener("keydown", (event) => {
     if (!active) return;
@@ -245,4 +352,10 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   };
 }
 
-export { createMatrixEffect };
+export {
+  createMatrixEffect,
+  getMatrixDropSpeedScale,
+  getMatrixTrailCharacters,
+  getMatrixViewportSize,
+  resizeMatrixDrops,
+};
