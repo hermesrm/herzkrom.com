@@ -11,6 +11,7 @@ import { echoCommand } from "./echo.js";
 import { rebootCommand } from "./reboot.js";
 import { calcCommand } from "./calc.js";
 import { matrixCommand } from "./matrix.js";
+import { snakeCommand } from "./snake.js";
 import { profileLinkCommands } from "./profile-links.js";
 
 const commandRegistry = [
@@ -27,6 +28,7 @@ const commandRegistry = [
   rebootCommand,
   calcCommand,
   matrixCommand,
+  snakeCommand,
   ...profileLinkCommands,
 ];
 

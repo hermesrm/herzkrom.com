@@ -15,6 +15,7 @@ import { getCompletions, applyCompletion, getCommonPrefix } from "./autocomplete
 import { trimOutputNodes, appendCommandHistory, appendTextWithSafeLinks } from "./output.js";
 import { isInputDebugEnabled } from "./debug.js";
 import { createMatrixEffect } from "./effects/matrix.js";
+import { createSnakeEffect } from "./effects/snake.js";
 
 import { getDisplayPath } from "./commands/ls.js";
 import { commandRegistry } from "./commands/index.js";
@@ -32,6 +33,7 @@ const suggestionsEl = document.getElementById("suggestions");
 const hiddenInputEl = document.getElementById("hidden-input");
 const inputLineEl = document.querySelector(".input-line");
 const matrixCanvas = document.getElementById("matrix-canvas");
+const snakeCanvas = document.getElementById("snake-canvas");
 let keyboardOffset = 0;
 let clampScheduled = false;
 
@@ -50,6 +52,14 @@ const matrixEffect = createMatrixEffect({
   canvas: matrixCanvas,
   output,
   inputLine: inputLineEl,
+  onExit: focusHiddenInput,
+});
+
+const snakeEffect = createSnakeEffect({
+  terminal,
+  canvas: snakeCanvas,
+  controls: document.getElementById("snake-controls"),
+  lang: () => SessionContext.lang,
   onExit: focusHiddenInput,
 });
 
@@ -580,6 +590,13 @@ async function handleEnter() {
     setInputValue("");
     hiddenInputEl?.blur();
     matrixEffect.start();
+    return;
+  }
+
+  if (result === "__SNAKE__") {
+    setInputValue("");
+    hiddenInputEl?.blur();
+    snakeEffect.start();
     return;
   }
 

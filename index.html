@@ -33,6 +33,20 @@
   <body>
     <div id="terminal" role="application" aria-label="Terminal interactiva" tabindex="0">
       <canvas id="matrix-canvas" aria-hidden="true"></canvas>
+      <canvas id="snake-canvas" aria-label="Snake" role="application"></canvas>
+      <div id="snake-controls" aria-label="Controles de Snake" hidden>
+        <button class="snake-action" type="button" data-snake-action="exit" aria-label="Salir">Salir</button>
+        <div class="snake-dpad" aria-label="Dirección">
+          <button type="button" data-snake-direction="up" aria-label="Arriba">▲</button>
+          <button type="button" data-snake-direction="left" aria-label="Izquierda">◀</button>
+          <button type="button" data-snake-direction="down" aria-label="Abajo">▼</button>
+          <button type="button" data-snake-direction="right" aria-label="Derecha">▶</button>
+        </div>
+        <div class="snake-actions">
+          <button class="snake-action" type="button" data-snake-action="pause" aria-label="Pausar">Pausa</button>
+          <button class="snake-action" type="button" data-snake-action="restart" aria-label="Reiniciar">Reiniciar</button>
+        </div>
+      </div>
 
       <!-- ES: Área de salida con scroll. EN: Scrollable output area. -->
       <div id="output" role="log" aria-live="polite" aria-atomic="false"></div>

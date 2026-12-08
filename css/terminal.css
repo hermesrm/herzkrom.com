@@ -80,6 +80,107 @@ body {
   display: block;
 }
 
+#snake-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: none;
+  z-index: 23;
+  background: #000000;
+  touch-action: none;
+}
+
+#terminal.snake-active {
+  overflow: hidden;
+}
+
+#terminal.snake-active #output,
+#terminal.snake-active .input-line {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#terminal.snake-active #snake-canvas {
+  display: block;
+}
+
+#snake-controls {
+  display: none;
+}
+
+#snake-controls[hidden] {
+  display: none !important;
+}
+
+@media (pointer: coarse) {
+  #terminal.snake-active #snake-controls {
+    position: fixed;
+    z-index: 24;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    display: grid;
+    grid-template-columns: 72px 1fr 72px;
+    align-items: end;
+    gap: 8px;
+  }
+
+  #snake-controls button {
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid #00ff41;
+    border-radius: 4px;
+    background: rgba(0, 20, 8, 0.94);
+    color: #00ff41;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 700;
+    touch-action: manipulation;
+  }
+
+  #snake-controls button:active {
+    background: #00ff41;
+    color: #001a08;
+  }
+
+  .snake-dpad {
+    justify-self: center;
+    display: grid;
+    grid-template-columns: repeat(3, 44px);
+    grid-template-rows: repeat(2, 44px);
+  }
+
+  .snake-dpad [data-snake-direction="up"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .snake-dpad [data-snake-direction="left"] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .snake-dpad [data-snake-direction="down"] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .snake-dpad [data-snake-direction="right"] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  .snake-actions {
+    display: grid;
+    gap: 6px;
+  }
+
+  .snake-action {
+    width: 72px;
+  }
+}
+
 /* Área de salida / Output area */
 #output {
   white-space: pre-wrap;

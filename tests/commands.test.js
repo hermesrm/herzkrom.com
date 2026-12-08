@@ -15,6 +15,7 @@ import { isInputDebugEnabled } from "../js/debug.js";
 import { CALCULATOR_ERROR_MESSAGES } from "../js/calculator.js";
 import { calcCommand } from "../js/commands/calc.js";
 import { matrixCommand } from "../js/commands/matrix.js";
+import { snakeCommand } from "../js/commands/snake.js";
 import {
   getMatrixDropSpeedScale,
   getMatrixTrailCharacters,
@@ -118,6 +119,16 @@ export function runCommandTests(test) {
 
     const invalid = matrixCommand.execute(context, ["--bad"]);
     assert(invalid.code === 1 && invalid.output.includes("opción inválida"), "Expected matrix argument error");
+  });
+
+  test("snake: starts the game and validates arguments", () => {
+    const context = createContext("es");
+
+    assert(snakeCommand.execute(context, []) === "__SNAKE__", "Expected snake start signal");
+    assert(snakeCommand.execute(context, ["--help"]).code === 0, "Expected snake help");
+
+    const invalid = snakeCommand.execute(context, ["--bad"]);
+    assert(invalid.code === 1 && invalid.output.includes("demasiados argumentos"), "Expected snake argument error");
   });
 
   test("matrix: resize uses the canvas viewport and caps device pixel ratio", () => {
