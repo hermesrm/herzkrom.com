@@ -337,13 +337,26 @@ function createMatrixEffect({ terminal, canvas, output, inputLine, onExit }) {
   window.addEventListener("resize", scheduleResize);
   window.visualViewport?.addEventListener("resize", scheduleResize);
 
-  document.addEventListener("keydown", (event) => {
+  const handleExitKey = (event) => {
     if (!active) return;
-    if (event.key === "Escape" || event.key.toLowerCase() === "q") {
+
+    const isEnterKey =
+      event.key === "Enter" ||
+      event.key === "NumpadEnter" ||
+      event.keyCode === 13;
+    const isExitKey =
+      event.key === "Escape" ||
+      isEnterKey ||
+      event.key.toLowerCase() === "q";
+
+    if (isExitKey) {
       event.preventDefault();
+      event.stopPropagation();
       stop();
     }
-  });
+  };
+
+  window.addEventListener("keydown", handleExitKey, true);
 
   return {
     start,
